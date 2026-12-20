@@ -1,0 +1,26 @@
+# Local secrets & user-specific runtime state (NEVER commit!)
+config.json
+local.env.bat
+.env
+.env.*
+skills/compiled_skills.json
+skills/stats.json
+skills/history.jsonl
+skills/*.corrupt.*
+
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+env/
+.pytest_cache/
+
+# Logs, temp audio & OS junk
+*.log
+*.wav
+*.tmp
+.DS_Store
+Thumbs.db
+skills/removed_seeds.json

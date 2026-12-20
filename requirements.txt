@@ -1,0 +1,4 @@
+pywebview>=5.0
+pillow>=10.0
+openai>=1.30
+faster-whisper>=1.0

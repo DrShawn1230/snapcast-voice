@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SnapCast — Zero-Token OS &amp; GUI Action Compiler</title>
+  <style>
+    :root {
+      --bg: #070b14; --panel: #0f172a; --border: #1e293b; --input-bg: #0b1222; --input-border: #334155;
+      --hdr-bg: rgba(15, 23, 42, 0.98);
+      --text: #e2e8f0; --muted: #94a3b8; --accent: #22d3ee; --green: #34d399; --amber: #fbbf24; --red: #fb7185;
+    }
+    body.light-theme {
+      --bg: #f1f5f9; --panel: #ffffff; --border: #cbd5e1; --input-bg: #f8fafc; --input-border: #94a3b8;
+      --hdr-bg: rgba(255, 255, 255, 0.98);
+      --text: #0f172a; --muted: #475569; --accent: #0284c7; --green: #059669; --amber: #d97706; --red: #e11d48;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { height: 100%; background: var(--bg); color-scheme: dark; }
+    html:has(body.light-theme) { --bg: #f1f5f9; background: #f1f5f9; color-scheme: light; }
+    body.light-theme.expanded { border-color: #cbd5e1; }
+    body {
+      height: 100%; min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #e5ebf3; color: #0f172a; font-size: 13px; overflow: hidden;
+    }
+    body.dark-pill { background: #141c2c; color: var(--text); }
+    body.expanded {
+      background: var(--bg); color: var(--text);
+      overflow-y: auto; border: 1px solid #1e293b;
+      display: flex; flex-direction: column;
+    }
+    .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .between { justify-content: space-between; }
+
+    /* Compact Apple Frosted-Glass Dynamic Island Pill (Win32 SetWindowRgn clips exact pill — ZERO white corners!) */
+    .island-pill {
+      display: flex; align-items: center; justify-content: space-between; gap: 7px;
+      width: 100vw; height: 100vh; padding: 0 10px 0 14px;
+      background: linear-gradient(180deg, #f1f5f9, #dce4ef);
+      user-select: none;
+    }
+    body.dark-pill .island-pill {
+      background: linear-gradient(180deg, #1d273b, #111827);
+    }
+    body.expanded .island-pill { display: none; }
+
+    /* Console Header (visible when expanded) */
+    .console-hdr {
+      display: none; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 14px; background: var(--hdr-bg);
+      border-bottom: 1px solid var(--border); user-select: none; flex-shrink: 0; cursor: move;
+    }
+    body.expanded .console-hdr { display: flex; }
+
+    /* Expandable Console Body fills 100% height cleanly */
+    .console { display: none; padding: 12px; flex: 1; background: var(--bg); }
+    body.expanded .console { display: flex; flex-direction: column; }
+
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #10b981; flex-shrink: 0;
+      box-shadow: 0 0 8px rgba(16,185,129,.75);
+    }
+    .dot.busy { background: #f59e0b; box-shadow: 0 0 8px rgba(245,158,11,.85); }
+    .dot.rec { background: #f43f5e; box-shadow: 0 0 10px rgba(244,63,94,.95); animation: pulse 1.2s infinite; }
+    .pill-text {
+      flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      font-size: 11.5px; font-weight: 600; color: #0f172a;
+    }
+    body.dark-pill .pill-text { color: #f1f5f9; }
+    .pill-btn {
+      width: 24px; height: 24px; padding: 0; border-radius: 50%;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 11px; border: 1px solid rgba(15,23,42,.16);
+      background: rgba(255,255,255,.72); color: #0f172a;
+    }
+    body.dark-pill .pill-btn {
+      border-color: rgba(148,163,184,.28); background: rgba(30,41,59,.75); color: #e2e8f0;
+    }
+    .pill-btn:hover { border-color: #0284c7; background: rgba(56,189,248,.22); }
+    .pill-btn.active { background: #e11d48; border-color: #f43f5e; color: #fff; animation: pulse 1.3s infinite; }
+
+    /* Remove duplicate .console rule below */
+
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 11px; margin-bottom: 10px;
+    }
+    .badge {
+      font-size: 10px; padding: 2px 7px; border-radius: 999px;
+      background: rgba(34,211,238,.14); color: var(--accent); border: 1px solid rgba(34,211,238,.35);
+    }
+    .badge.green { background: rgba(52,211,153,.14); color: var(--green); border-color: rgba(52,211,153,.35); }
+    .badge.amber { background: rgba(251,191,36,.14); color: var(--amber); border-color: rgba(251,191,36,.35); }
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+    .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; }
+    .stat .val { font-size: 16px; font-weight: 700; font-family: ui-monospace, Consolas, monospace; color: var(--accent); }
+    .stat .lbl { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+    input, select, button {
+      font-family: inherit; font-size: 12px; border-radius: 8px;
+      border: 1px solid var(--input-border); background: var(--input-bg); color: var(--text); padding: 6px 9px;
+    }
+    input:focus, select:focus { outline: none; border-color: var(--accent); }
+    button { cursor: pointer; transition: .15s; white-space: nowrap; }
+    button:hover { border-color: var(--accent); }
+    .btn-primary { background: #0891b2; border-color: #06b6d4; color: #fff; font-weight: 600; }
+    .btn-danger { background: rgba(225,29,72,.18); border-color: #f43f5e; color: #fda4af; }
+    .btn-mic.active { background: #e11d48; border-color: #f43f5e; color: #fff; animation: pulse 1.3s infinite; }
+    .btn-icon { padding: 5px 8px; font-size: 12px; }
+    .hdr-div { width: 1px; height: 16px; background: var(--border); margin: 0 2px; flex-shrink: 0; }
+    @keyframes pulse { 0%,100%{box-shadow:0 0 0 0 rgba(244,63,94,.5)} 50%{box-shadow:0 0 0 6px rgba(244,63,94,0)} }
+    .target-pill {
+      font-size: 10.5px; padding: 2px 8px; border-radius: 999px;
+      background: rgba(52,211,153,.12); border: 1px solid rgba(52,211,153,.35); color: var(--green);
+      max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .confirm-bar {
+      display: none; margin-top: 8px; padding: 10px; border-radius: 8px;
+      background: rgba(225,29,72,.14); border: 1px solid rgba(251,113,133,.5);
+    }
+    .confirm-bar.open { display: block; }
+    .log-item {
+      padding: 7px 9px; border-radius: 8px; background: var(--input-bg); border: 1px solid var(--border);
+      margin-top: 6px; font-size: 12px;
+    }
+    .skill-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 8px; border-bottom: 1px solid var(--border); font-size: 12px;
+    }
+    .skill-row:last-child { border-bottom: 0; }
+    .mono { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--muted); }
+    .scroll { max-height: 180px; overflow-y: auto; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-corner { background: transparent; }
+    body.light-theme ::-webkit-scrollbar-thumb { background: rgba(71,85,105,0.35); }
+    ::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.28); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148,163,184,0.48); }
+    .settings { display: none; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+    .settings.open { display: grid; grid-template-columns: 150px 1fr 1.2fr 1fr auto; gap: 6px; }
+  </style>
+</head>
+<body class="expanded">
+  <!-- True Compact Glassmorphic Dynamic Island Pill (shown when minimized) -->
+  <div class="island-pill pywebview-drag-region">
+    <div id="pillDot" class="dot"></div>
+    <div id="pillText" class="pill-text">SnapCast Ready</div>
+    <button id="pillMicBtn" class="pill-btn" title="Hold to speak (or click in Wake/Auto)">🎙️</button>
+    <button class="pill-btn" onclick="toggleExpand(true)" title="Open Full Console">⤢</button>
+  </div>
+
+  <!-- Full Console Header (shown on launch) -->
+  <div id="consoleHdr" class="console-hdr pywebview-drag-region">
+    <div class="row">
+      <div id="islandDot" class="dot"></div>
+      <strong style="font-size:14px;">⚡ SnapCast</strong>
+      <span id="targetPill" class="target-pill" title="Background target app">Target: —</span>
+      <span id="islandText" class="mono" style="max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Ready</span>
+    </div>
+    <div class="row" style="gap:5px;">
+      <button id="micBtn" class="btn-mic btn-icon" title="Toggle Hands-Free listening">🎙️ Hands-Free</button>
+      <button id="islandModeBtn" class="btn-icon" onclick="toggleExpand(false)" title="Collapse to Dynamic Island">🏝 Island</button>
+      <span class="hdr-div"></span>
+      <button id="themeBtn" class="btn-icon" onclick="toggleTheme()" title="Switch Light / Dark Theme">☀️</button>
+      <button id="langBtn" class="btn-icon" onclick="toggleLang()" title="Switch English / 中文" style="min-width:34px;font-weight:600;">EN</button>
+      <span class="hdr-div"></span>
+      <button id="minBtn" class="btn-icon" onclick="minimizeApp()" title="Minimize to Taskbar">—</button>
+      <button id="maxBtn" class="btn-icon" onclick="toggleMaximize()" title="Maximize / Restore">☐</button>
+      <button id="closeBtn" class="btn-icon" onclick="closeApp()" title="Quit SnapCast">✕</button>
+    </div>
+  </div>
+
+  <!-- Expandable Full Console -->
+  <div class="console">
+    <!-- Transparent Token & Speed Dashboard -->
+    <div class="stats">
+      <div class="stat"><div class="val" id="st-zero" style="color:var(--green)">0 (0%)</div><div class="lbl" id="lbl-zero">0-Token Hits</div></div>
+      <div class="stat"><div class="val" id="st-last-tok" style="color:var(--accent)">0</div><div class="lbl" id="lbl-last-tok">Last Tokens</div></div>
+      <div class="stat"><div class="val" id="st-used" style="color:var(--amber)">0</div><div class="lbl" id="lbl-used">Total Tokens</div></div>
+      <div class="stat"><div class="val" id="st-ms">—</div><div class="lbl" id="lbl-ms">Last Latency</div></div>
+    </div>
+
+    <!-- Command Bar & Voice Mode -->
+    <div class="card">
+      <div class="row">
+        <select id="voiceMode" title="Voice Activation Mode" onchange="onVoiceModeChange()">
+          <option id="opt-hf" value="handsfree" selected>🎙️ Hands-Free</option>
+          <option id="opt-ptt" value="ptt">🎯 Hold to Talk</option>
+          <option id="opt-wake" value="wake">🗣️ Wake (Snap)</option>
+        </select>
+        <input id="cmdInput" style="flex:1" placeholder='Type or speak: "Open C drive", "Click Export", "Scroll left pane down", "Mute"...' onkeydown="if(event.key==='Enter') runTextCmd()" />
+        <button id="runBtn" class="btn-primary" onclick="runTextCmd()">Run ⚡</button>
+        <button id="apiBtn" onclick="toggleSettings()">⚙ API</button>
+      </div>
+      <div class="row between" style="margin-top:6px;">
+        <div class="row" style="gap:10px;">
+          <label class="row" style="font-size:11px;color:var(--muted);cursor:pointer;">
+            <input type="checkbox" id="dryRunChk" style="width:auto;padding:0;"> <span id="lbl-dryrun">Dry-Run (Safe Simulation)</span>
+          </label>
+          <select id="previewSel" style="font-size:11px;padding:2px 4px;" onchange="localStorage.setItem('snapcast_preview', this.value)">
+            <option id="opt-pv-off" value="off">👁 Preview: Off</option>
+            <option id="opt-pv-show" value="show">👁 Highlight, then click</option>
+            <option id="opt-pv-mark" value="mark">👁 Mark only (no click)</option>
+          </select>
+        </div>
+        <span id="ctxLbl" class="mono">Cursor: —</span>
+      </div>
+
+      <!-- Safety Guard Confirmation Banner -->
+      <div id="confirmBar" class="confirm-bar">
+        <div id="confirmMsg" style="font-weight:600;color:#fecdd3;margin-bottom:6px;"></div>
+        <div id="confirmSteps" class="mono" style="margin-bottom:8px;"></div>
+        <div class="row">
+          <button id="confirmRunBtn" class="btn-danger" onclick="confirmPending(true)">⚠ Confirm &amp; Run</button>
+          <button id="confirmCancelBtn" onclick="confirmPending(false)">Cancel</button>
+        </div>
+      </div>
+
+      <div id="settingsBox" class="settings">
+        <select id="cfgProvider" onchange="applyProviderPreset()" title="Select LLM Provider Preset">
+          <option id="opt-preset" value="">Provider Preset...</option>
+          <option value="openai">OpenAI (GPT-4o-mini)</option>
+          <option value="anthropic">Anthropic (Claude)</option>
+          <option value="gemini">Google Gemini</option>
+          <option value="qwen">Alibaba Qwen</option>
+          <option value="kimi">Kimi (Moonshot)</option>
+          <option value="deepseek">DeepSeek</option>
+          <option value="zhipu">Zhipu GLM</option>
+          <option value="openrouter">OpenRouter</option>
+          <option value="ollama">Local Ollama (Free)</option>
+        </select>
+        <input id="cfgModel" placeholder="Model (e.g. gpt-4o-mini)" />
+        <input id="cfgUrl" placeholder="Base URL (OpenAI or Anthropic)" />
+        <input id="cfgKey" placeholder="API Key (stored locally)" type="password" />
+        <button id="saveCfgBtn" class="btn-primary" onclick="saveCfg()">Save</button>
+      </div>
+    </div>
+
+    <!-- Execution Feed -->
+    <div class="card">
+      <div class="row between" style="margin-bottom:4px;">
+        <strong id="lbl-feed">Execution Feed</strong>
+        <span id="lbl-feed-sub" class="mono">Compile once → Replay forever at 0 Tokens</span>
+      </div>
+      <div id="feed" class="scroll">
+        <div id="feedEmpty" class="mono" style="padding:6px 0;">Ready. Collapse to Dynamic Island anytime to stay out of your way.</div>
+      </div>
+    </div>
+
+    <!-- Skill Library -->
+    <div class="card" style="flex:1;display:flex;flex-direction:column;margin-bottom:0;min-height:140px;">
+      <div class="row between" style="margin-bottom:6px;">
+        <strong><span id="lbl-skills">Skill Library</span> (<span id="skCount">0</span>)</strong>
+        <button id="resetSkillsBtn" style="padding:3px 8px;font-size:11px;" onclick="resetSkills()">↺ Reset Compiled</button>
+      </div>
+      <div id="skillList" class="scroll" style="flex:1;max-height:none;"></div>
+    </div>
+  </div>
+
+  <script>
+    const TOKEN = "__SNAPCAST_TOKEN__";
+    let isExpanded = true, micOn = false, isBusy = false, cooldownUntil = 0, lastEscTs = 0;
+    let stream = null, actx = null, proc = null, sRate = 16000;
+    let preRoll = [], speechBufs = [], speaking = false, speechStart = 0, silStart = 0, noise = 0.012;
+    let pttHeld = false, pttBufs = [];
+    let pendingConfirm = null, lastSkillsSig = "", stateInFlight = false;
+
+    const WAKE_RE = /^(?:snapcast|snap|助手|小助手|嘿助手)[,，、\s]*/i;
+
+    function apiPost(url, obj) {
+      return fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-SnapCast-Token': TOKEN },
+        body: JSON.stringify(obj || {})
+      }).then(x => x.json());
+    }
+
+    function setIsland(mainTxt, subTxt, state = 'ok') {
+      document.getElementById('islandText').textContent = mainTxt + (subTxt ? ` · ${subTxt}` : '');
+      document.getElementById('pillText').textContent = mainTxt;
+      const cls = 'dot' + (state === 'rec' ? ' rec' : (state === 'busy' ? ' busy' : ''));
+      document.getElementById('islandDot').className = cls;
+      document.getElementById('pillDot').className = cls;
+    }
+
+    const PROVIDER_PRESETS = {
+      openai:     { model: 'gpt-4o-mini', base_url: 'https://api.openai.com/v1' },
+      anthropic:  { model: 'claude-3-5-sonnet-latest', base_url: 'https://api.anthropic.com/v1' },
+      gemini:     { model: 'gemini-2.5-flash', base_url: 'https://generativelanguage.googleapis.com/v1beta/openai/' },
+      qwen:       { model: 'qwen-vl-plus', base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
+      kimi:       { model: 'moonshot-v1-8k-vision-preview', base_url: 'https://api.moonshot.cn/v1' },
+      deepseek:   { model: 'deepseek-chat', base_url: 'https://api.deepseek.com/v1' },
+      zhipu:      { model: 'glm-4v-flash', base_url: 'https://open.bigmodel.cn/api/paas/v4/' },
+      openrouter: { model: 'openai/gpt-4o-mini', base_url: 'https://openrouter.ai/api/v1' },
+      ollama:     { model: 'qwen2.5vl:7b', base_url: 'http://127.0.0.1:11434/v1' },
+    };
+
+    function applyProviderPreset() {
+      const p = PROVIDER_PRESETS[document.getElementById('cfgProvider').value];
+      if (!p) return;
+      document.getElementById('cfgModel').value = p.model;
+      document.getElementById('cfgUrl').value = p.base_url;
+    }
+
+    const I18N = {
+      en: {
+        langBtn: 'EN',
+        micBtn: '🎙️ Hands-Free',
+        islandBtn: '🏝 Island',
+        lblZero: '0-Token Hits',
+        lblLastTok: 'Last Tokens',
+        lblUsed: 'Total Tokens',
+        lblMs: 'Last Latency',
+        optHf: '🎙️ Hands-Free',
+        optPtt: '🎯 Hold to Talk',
+        optWake: '🗣️ Wake (Snap)',
+        cmdPlaceholder: 'Type or speak: "Open C drive", "Click Export", "Scroll left pane down", "Mute"...',
+        runBtn: 'Run ⚡',
+        apiBtn: '⚙ API',
+        dryRun: 'Dry-Run (Safe Simulation)',
+        pvOff: '👁 Preview: Off', pvShow: '👁 Highlight, then click', pvMark: '👁 Mark only (no click)',
+        confirmRun: '⚠ Confirm & Run',
+        confirmCancel: 'Cancel',
+        optPreset: 'Provider Preset...',
+        saveCfg: 'Save',
+        lblFeed: 'Execution Feed',
+        lblFeedSub: 'Compile once → Replay forever at 0 Tokens',
+        feedEmpty: 'Ready. Collapse to Dynamic Island anytime to stay out of your way.',
+        lblSkills: 'Skill Library',
+        resetSkills: '↺ Reset Compiled',
+      },
+      zh: {
+        langBtn: '中',
+        micBtn: '🎙️ 免提监听',
+        islandBtn: '🏝 灵动岛',
+        lblZero: '0-Token 命中',
+        lblLastTok: '本次 Token',
+        lblUsed: '累计 Token',
+        lblMs: '最近耗时',
+        optHf: '🎙️ 免提监听',
+        optPtt: '🎯 按住说话',
+        optWake: '🗣️ 唤醒词 (助手/Snap)',
+        cmdPlaceholder: '输入或直接说：“进入C盘”、“左边栏往下滑”、“最大化浏览器”、“静音”...',
+        runBtn: '执行 ⚡',
+        apiBtn: '⚙ API',
+        dryRun: '安全模拟（Dry-Run，不执行真实操作）',
+        pvOff: '👁 预览：关', pvShow: '👁 标出后再点击', pvMark: '👁 只标出（不点击）',
+        confirmRun: '⚠ 确认执行',
+        confirmCancel: '取消',
+        optPreset: '选择模型服务商...',
+        saveCfg: '保存',
+        lblFeed: '执行动态',
+        lblFeedSub: '编译一次 → 后续 0 Token 永久复用',
+        feedEmpty: '就绪。可随时收起为顶部灵动岛，不遮挡操作。',
+        lblSkills: '技能库',
+        resetSkills: '↺ 重置已编译技能',
+      },
+    };
+    let curLang = localStorage.getItem('snapcast_lang') === 'zh' ? 'zh' : 'en';
+
+    function applyLang(lang) {
+      curLang = (lang === 'zh') ? 'zh' : 'en';
+      localStorage.setItem('snapcast_lang', curLang);
+      const t = I18N[curLang];
+      document.getElementById('langBtn').textContent = t.langBtn;
+      document.getElementById('micBtn').textContent = t.micBtn;
+      document.getElementById('islandModeBtn').textContent = t.islandBtn;
+      document.getElementById('lbl-zero').textContent = t.lblZero;
+      document.getElementById('lbl-last-tok').textContent = t.lblLastTok;
+      document.getElementById('lbl-used').textContent = t.lblUsed;
+      document.getElementById('lbl-ms').textContent = t.lblMs;
+      document.getElementById('opt-hf').textContent = t.optHf;
+      document.getElementById('opt-ptt').textContent = t.optPtt;
+      document.getElementById('opt-wake').textContent = t.optWake;
+      document.getElementById('cmdInput').placeholder = t.cmdPlaceholder;
+      document.getElementById('runBtn').textContent = t.runBtn;
+      document.getElementById('apiBtn').textContent = t.apiBtn;
+      document.getElementById('lbl-dryrun').textContent = t.dryRun;
+      document.getElementById('opt-pv-off').textContent = t.pvOff;
+      document.getElementById('opt-pv-show').textContent = t.pvShow;
+      document.getElementById('opt-pv-mark').textContent = t.pvMark;
+      document.getElementById('confirmRunBtn').textContent = t.confirmRun;
+      document.getElementById('confirmCancelBtn').textContent = t.confirmCancel;
+      document.getElementById('opt-preset').textContent = t.optPreset;
+      document.getElementById('saveCfgBtn').textContent = t.saveCfg;
+      document.getElementById('lbl-feed').textContent = t.lblFeed;
+      document.getElementById('lbl-feed-sub').textContent = t.lblFeedSub;
+      const fe = document.getElementById('feedEmpty');
+      if (fe) fe.textContent = t.feedEmpty;
+      document.getElementById('lbl-skills').textContent = t.lblSkills;
+      document.getElementById('resetSkillsBtn').textContent = t.resetSkills;
+    }
+
+    function toggleLang() {
+      applyLang(curLang === 'en' ? 'zh' : 'en');
+    }
+
+    function toggleTheme() {
+      const isLight = document.body.classList.toggle('light-theme');
+      document.body.classList.toggle('dark-pill', !isLight);
+      document.getElementById('themeBtn').textContent = isLight ? '🌙' : '☀️';
+      localStorage.setItem('snapcast_theme', isLight ? 'light' : 'dark');
+    }
+    { const pv = localStorage.getItem('snapcast_preview'); if (pv) { const el = document.getElementById('previewSel'); if (el) el.value = pv; } }
+    if (localStorage.getItem('snapcast_theme') === 'light') {
+      document.body.classList.add('light-theme');
+      document.getElementById('themeBtn').textContent = '🌙';
+    } else {
+      document.body.classList.add('dark-pill');
+    }
+    applyLang(curLang);
+
+    // Smooth 60fps pointer-capture dragging via pywebview js_api (zero Win32 thread-capture issues!)
+    function bindNativeDrag(el) {
+      if (!el) return;
+      let dragging = false, lastX = 0, lastY = 0;
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        if (e.target.closest('button, input, select, a')) return;
+        dragging = true;
+        lastX = e.screenX;
+        lastY = e.screenY;
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+      el.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        if ((e.buttons & 1) === 0) { dragging = false; return; }
+        const dx = e.screenX - lastX;
+        const dy = e.screenY - lastY;
+        if (dx === 0 && dy === 0) return;
+        lastX = e.screenX;
+        lastY = e.screenY;
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.drag_delta) {
+          window.pywebview.api.drag_delta(dx, dy);
+        } else {
+          apiPost('/api/window/drag_delta', { dx, dy }).catch(() => {});
+        }
+      });
+      const endDrag = (e) => {
+        dragging = false;
+        try { if (e && e.pointerId !== undefined) el.releasePointerCapture(e.pointerId); } catch (_) {}
+      };
+      el.addEventListener('pointerup', endDrag);
+      el.addEventListener('pointercancel', endDrag);
+    }
+    bindNativeDrag(document.getElementById('consoleHdr'));
+    bindNativeDrag(document.querySelector('.island-pill'));
+
+    function toggleExpand(forceExpand) {
+      isExpanded = (typeof forceExpand === 'boolean') ? forceExpand : !isExpanded;
+      document.body.classList.toggle('expanded', isExpanded);
+      apiPost('/api/window/mode', { mode: isExpanded ? 'panel' : 'island' }).catch(() => {});
+    }
+
+    let isMaxed = false;
+function toggleMaximize() {
+  isMaxed = !isMaxed;
+  document.getElementById('maxBtn').textContent = isMaxed ? '❐' : '☐';
+  apiPost('/api/window/mode', { mode: isMaxed ? 'maximize' : 'panel' }).catch(() => {});
+}
+function minimizeApp() {
+      apiPost('/api/window/mode', { mode: 'minimize' }).catch(() => {});
+    }
+
+    function closeApp() {
+      stopMic();
+      apiPost('/api/window/close', {}).catch(() => {});
+    }
+
+    function toggleSettings() { document.getElementById('settingsBox').classList.toggle('open'); }
+
+    // Global Esc x2 emergency stop
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const now = performance.now();
+        if (now - lastEscTs < 450) {
+          stopMic();
+          pendingConfirm = null;
+          document.getElementById('confirmBar').classList.remove('open');
+          apiPost('/api/abort', {}).catch(() => {});
+          setIsland('🛑 Emergency Stop (Esc×2)', 'Mic muted & actions aborted', 'ok');
+        }
+        lastEscTs = now;
+      }
+    });
+
+    async function refreshState() {
+      if (stateInFlight) return;
+      stateInFlight = true;
+      try {
+        const r = await fetch('/api/state').then(x => x.json());
+        if (!r || !r.ok) return;
+        const tot = Number(r.stats.total_runs || 0);
+        const z = Number(r.stats.zero_token_runs || 0);
+        const rate = tot > 0 ? Math.round((z / tot) * 100) : 0;
+        document.getElementById('st-zero').textContent = `${z} (${rate}%)`;
+        document.getElementById('st-last-tok').textContent = Number(r.stats.last_tokens || 0).toLocaleString();
+        document.getElementById('st-used').textContent = Number(r.stats.tokens_used || 0).toLocaleString();
+
+        const app = (r.context && r.context.app) || '—';
+        document.getElementById('targetPill').textContent = app;
+        document.getElementById('targetPill').title = `${app} — ${(r.context && r.context.title) || ''}`;
+        document.getElementById('ctxLbl').textContent = `Cursor: ${(r.context && r.context.cursor) ? r.context.cursor.join(',') : '—'}`;
+
+        if (!document.getElementById('settingsBox').classList.contains('open')) {
+          document.getElementById('cfgModel').value = r.config.model || '';
+          document.getElementById('cfgUrl').value = r.config.base_url || '';
+          document.getElementById('cfgKey').placeholder = r.config.has_key ? `Key: ${r.config.api_key_masked}` : 'API Key';
+        }
+        const sig = JSON.stringify(r.skills || []);
+        if (sig !== lastSkillsSig) {
+          lastSkillsSig = sig;
+          renderSkills(r.skills || []);
+        }
+      } catch (_) {}
+      finally { stateInFlight = false; }
+    }
+
+    // 100% XSS-safe DOM rendering (strictly textContent, zero HTML string interpolation)
+    function renderSkills(skills) {
+      document.getElementById('skCount').textContent = String(skills.length);
+      const el = document.getElementById('skillList');
+      el.replaceChildren();
+      for (const s of skills) {
+        const row = document.createElement('div');
+        row.className = 'skill-row';
+
+        const left = document.createElement('div');
+        left.style.cssText = 'min-width:0;flex:1;';
+
+        const top = document.createElement('div');
+        const strong = document.createElement('strong');
+        strong.textContent = String(s.label || '');
+        const badge = document.createElement('span');
+        badge.className = 'badge' + (s.source === 'compiled' ? ' amber' : '');
+        badge.style.marginLeft = '6px';
+        badge.textContent = String(s.source || '');
+        const appSpan = document.createElement('span');
+        appSpan.className = 'mono';
+        appSpan.style.marginLeft = '6px';
+        appSpan.textContent = String(s.app || '*') + (s.title_hint ? ` [${s.title_hint}]` : '');
+        top.append(strong, badge, appSpan);
+
+        const sub = document.createElement('div');
+        sub.className = 'mono';
+        sub.style.marginTop = '2px';
+        sub.textContent = `Triggers: ${(s.triggers || []).join(', ')} · Hits: ${s.hits || 0}`;
+
+        left.append(top, sub);
+
+        const delBtn = document.createElement('button');
+        delBtn.style.cssText = 'padding:3px 7px;font-size:11px;';
+        delBtn.textContent = '✕';
+        delBtn.addEventListener('click', () => delSkill(String(s.id || '')));
+
+        row.append(left, delBtn);
+        el.appendChild(row);
+      }
+    }
+
+    async function delSkill(id) {
+      if (!id) return;
+      try {
+        await apiPost('/api/skills/delete', { id });
+        lastSkillsSig = '';
+        refreshState();
+      } catch (e) { setIsland('⚠️ Delete failed', String(e)); }
+    }
+
+    async function resetSkills() {
+      if (!confirm('Reset all compiled skills back to built-in seeds?')) return;
+      try {
+        await apiPost('/api/skills/reset', {});
+        lastSkillsSig = '';
+        setIsland('✓ Skills reset', 'Built-in seed skills restored');
+        refreshState();
+      } catch (e) { setIsland('⚠️ Reset failed', String(e)); }
+    }
+
+    async function saveCfg() {
+      try {
+        await apiPost('/api/config', {
+          model: document.getElementById('cfgModel').value,
+          base_url: document.getElementById('cfgUrl').value,
+          api_key: document.getElementById('cfgKey').value || undefined
+        });
+        document.getElementById('cfgKey').value = '';
+        setIsland('✓ Settings saved', 'API configuration updated');
+        toggleSettings();
+        refreshState();
+      } catch (e) { setIsland('⚠️ Save failed', String(e)); }
+    }
+
+    function appendFeedItem(clean, res) {
+      const feed = document.getElementById('feed');
+      const div = document.createElement('div');
+      div.className = 'log-item';
+      if (res.ok) {
+        const hdr = document.createElement('div');
+        hdr.className = 'row between';
+        const title = document.createElement('strong');
+        title.textContent = `"${clean}" → ${res.label || ''}`;
+        const right = document.createElement('span');
+        const tag = document.createElement('span');
+        tag.className = 'badge ' + (res.tier === 'compiled_0t' ? 'green' : (res.compiled ? 'amber' : ''));
+        tag.textContent = res.tier === 'compiled_0t' ? '🔥 0 TOKENS' : (res.compiled ? `⚡ ${res.tokens}t` : `✨ ${res.tokens}t`);
+        const msSpan = document.createElement('span');
+        msSpan.className = 'mono';
+        msSpan.style.marginLeft = '6px';
+        msSpan.textContent = `${res.elapsed_ms || 0}ms`;
+        right.append(tag, msSpan);
+        if (res.compiled && res.skill_id) {
+          const undoBtn = document.createElement('button');
+          undoBtn.style.cssText = 'padding:1px 6px;font-size:10px;margin-left:6px;';
+          undoBtn.textContent = 'Undo';
+          undoBtn.addEventListener('click', () => delSkill(res.skill_id));
+          right.appendChild(undoBtn);
+        }
+        hdr.append(title, right);
+        div.appendChild(hdr);
+        if (res.output_text) {
+          const out = document.createElement('div');
+          out.style.cssText = 'margin-top:6px;padding:6px;background:#070b14;border-radius:6px;white-space:pre-wrap;';
+          out.textContent = String(res.output_text);
+          div.appendChild(out);
+        }
+        const logLine = document.createElement('div');
+        logLine.className = 'mono';
+        logLine.style.marginTop = '4px';
+        logLine.textContent = (res.steps_log || []).join(' · ');
+        div.appendChild(logLine);
+      } else {
+        const err = document.createElement('div');
+        err.style.color = res.ignored ? 'var(--muted)' : 'var(--red)';
+        err.textContent = `${res.ignored ? '🔇' : '⚠️'} "${clean}" — ${res.error || 'Failed'}`;
+        div.appendChild(err);
+      }
+      feed.prepend(div);
+      while (feed.children.length > 40) feed.removeChild(feed.lastChild);
+    }
+
+    async function executeCmd(text, confirmed = false) {
+      const clean = String(text || '').trim();
+      if (!clean || isBusy) return;
+      isBusy = true;
+      setIsland(`⚡ ${clean}`, 'Executing...', 'busy');
+      try {
+        const dry_run = document.getElementById('dryRunChk').checked;
+        const res = await apiPost('/api/run', { text: clean, dry_run, confirmed, preview: document.getElementById('previewSel').value });
+        if (res.requires_confirmation) {
+          pendingConfirm = { text: clean };
+          document.getElementById('confirmMsg').textContent = `🛡 Safety Guard: ${res.reason}`;
+          document.getElementById('confirmSteps').textContent = `Planned: ${JSON.stringify(res.planned_steps || [])}`;
+          document.getElementById('confirmBar').classList.add('open');
+          if (!isExpanded) toggleExpand(true);
+          setIsland('🛡 Safety Guard blocked', res.reason, 'busy');
+          appendFeedItem(clean, res);
+          return;
+        }
+        if (res.ok) {
+          document.getElementById('st-ms').textContent = `${res.elapsed_ms}ms`;
+          document.getElementById('st-last-tok').textContent = Number(res.tokens || 0).toLocaleString();
+          const tokTag = res.tier === 'compiled_0t' ? '🔥 0T' : `⚡ ${res.tokens}t`;
+          setIsland(`✓ ${res.label}`, `${tokTag} · ${res.elapsed_ms}ms · "${clean}"`, 'ok');
+        } else {
+          setIsland(res.ignored ? '🔇 Ignored' : '⚠️ Failed', res.error || 'Failed', 'ok');
+        }
+        appendFeedItem(clean, res);
+        lastSkillsSig = '';
+        refreshState();
+        // Restore live listening indicator after 1.3s when Hands-Free / Wake mic is still active
+        setTimeout(() => {
+          if (micOn && !isBusy && !speaking) {
+            const vm = document.getElementById('voiceMode').value;
+            if (vm !== 'ptt') {
+              setIsland(vm === 'wake' ? '🗣️ Wake ON' : '🎙️ Ready', 'Listening...', 'rec');
+            }
+          }
+        }, 1300);
+      } catch (e) {
+        setIsland('⚠️ Error', String(e), 'ok');
+      } finally {
+        cooldownUntil = performance.now() + 120;
+        isBusy = false;
+      }
+    }
+
+    function confirmPending(allow) {
+      const p = pendingConfirm;
+      pendingConfirm = null;
+      document.getElementById('confirmBar').classList.remove('open');
+      if (allow && p) executeCmd(p.text, true);
+      else setIsland('Cancelled', 'Guarded action skipped', 'ok');
+    }
+
+    function runTextCmd() {
+      const inp = document.getElementById('cmdInput');
+      const txt = inp.value;
+      inp.value = '';
+      executeCmd(txt, false);
+    }
+
+    function encodeWav16k(chunks, srcRate) {
+      let total = chunks.reduce((a, c) => a + c.length, 0);
+      if (!total) return null;
+      const merged = new Float32Array(total);
+      let off = 0; for (const c of chunks) { merged.set(c, off); off += c.length; }
+      const ratio = srcRate / 16000, outLen = Math.max(1, Math.round(total / ratio));
+      const samples = new Float32Array(outLen);
+      for (let i = 0; i < outLen; i++) samples[i] = merged[Math.min(total - 1, Math.floor(i * ratio))];
+      const buf = new ArrayBuffer(44 + outLen * 2), v = new DataView(buf);
+      const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+      ws(0, 'RIFF'); v.setUint32(4, 36 + outLen * 2, true); ws(8, 'WAVE'); ws(12, 'fmt ');
+      v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+      ws(36, 'data'); v.setUint32(40, outLen * 2, true);
+      let p = 44;
+      for (let i = 0; i < outLen; i++) { const s = Math.max(-1, Math.min(1, samples[i])); v.setInt16(p, s < 0 ? s * 0x8000 : s * 0x7fff, true); p += 2; }
+      return new Blob([buf], { type: 'audio/wav' });
+    }
+
+    async function sendAudio(wav) {
+      if (isBusy) return;
+      isBusy = true;
+      setIsland('⚡ Transcribing...', 'Local offline speech model', 'busy');
+      try {
+        const r = await fetch('/api/transcribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'audio/wav', 'X-Audio-Ext': '.wav', 'X-SnapCast-Token': TOKEN },
+          body: wav
+        }).then(x => x.json());
+        if (r && r.ok && r.text && r.text.trim()) {
+          let spoken = r.text.trim();
+          const mode = document.getElementById('voiceMode').value;
+          if (mode === 'wake') {
+            if (!WAKE_RE.test(spoken)) {
+              setIsland('🗣️ Wake ON', `Ignored: "${spoken.slice(0, 26)}"`, 'rec');
+              return;
+            }
+            spoken = spoken.replace(WAKE_RE, '').trim();
+            if (!spoken) {
+              setIsland('🗣️ Wake ON', 'Say command after wake word', 'rec');
+              return;
+            }
+          }
+          isBusy = false;
+          await executeCmd(spoken, false);
+          return;
+        }
+        setIsland(micOn ? '🎙️ Ready' : '⚡ SnapCast Ready', 'No speech detected', micOn ? 'rec' : 'ok');
+      } catch (e) {
+        setIsland('⚠️ ASR error', String(e), 'ok');
+      } finally {
+        cooldownUntil = performance.now() + 120;
+        isBusy = false;
+      }
+    }
+
+    function stopMic() {
+      micOn = false; pttHeld = false; speaking = false;
+      preRoll = []; speechBufs = []; pttBufs = []; silStart = 0;
+      document.getElementById('micBtn').classList.remove('active');
+      document.getElementById('pillMicBtn').classList.remove('active');
+      if (proc) { try { proc.disconnect(); } catch (_) {} proc = null; }
+      if (actx) { try { actx.close(); } catch (_) {} actx = null; }
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    }
+
+    async function startMic() {
+      if (micOn) return true;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        actx = new (window.AudioContext || window.webkitAudioContext)();
+        sRate = actx.sampleRate || 48000;
+        const src = actx.createMediaStreamSource(stream);
+        proc = actx.createScriptProcessor(2048, 1, 1);
+        const mute = actx.createGain(); mute.gain.value = 0;
+        let voicedStreak = 0, voicedFrames = 0, rmsSum = 0, rmsCount = 0;
+        proc.onaudioprocess = (ev) => {
+          if (!micOn) return;
+          const now = performance.now();
+          const f = new Float32Array(ev.inputBuffer.getChannelData(0));
+          const mode = document.getElementById('voiceMode').value;
+          // Always keep preRoll warm even during isBusy/cooldown so back-to-back commands never chop first syllable!
+          if (mode !== 'ptt' && !speaking) {
+            preRoll.push(f); if (preRoll.length > 8) preRoll.shift();
+          }
+          if (isBusy || now < cooldownUntil) return;
+          if (mode === 'ptt') {
+            if (pttHeld) {
+              pttBufs.push(f);
+              if (pttBufs.length > 260) {
+                pttHeld = false;
+                const wav = encodeWav16k(pttBufs, sRate); pttBufs = [];
+                if (wav) sendAudio(wav);
+              }
+            }
+            return;
+          }
+          // Adaptive 420ms VAD with continuous media-noise floor adaptation (handles YouTube/music speaker bleed!)
+          let sum = 0; for (let i = 0; i < f.length; i++) sum += f[i] * f[i];
+          const rms = Math.sqrt(sum / f.length);
+          const startThresh = Math.max(0.022, noise * 2.4);
+          const contThresh = Math.max(0.015, noise * 1.65);
+          if (!speaking) {
+            // Adapt noise floor smoothly up to 0.12 (for YouTube/music) and decay back down when room is quiet
+            if (rms < startThresh) {
+              const alpha = rms < noise ? 0.06 : 0.03;
+              noise = Math.max(0.005, Math.min(0.12, noise * (1 - alpha) + rms * alpha));
+            }
+            if (rms > startThresh) {
+              voicedStreak++;
+              if (voicedStreak >= 2) {
+                speaking = true; speechStart = now; silStart = 0; voicedFrames = voicedStreak;
+                rmsSum = rms; rmsCount = 1;
+                speechBufs = preRoll.slice(); preRoll = [];
+                setIsland('🎙️ Listening...', 'Speak your command', 'rec');
+              }
+            } else {
+              voicedStreak = 0;
+            }
+          } else {
+            speechBufs.push(f);
+            rmsSum += rms; rmsCount++;
+            // Slowly adapt floor upward even while speaking so constant background video never locks VAD forever
+            noise = Math.min(0.12, noise * 0.992 + rms * 0.008);
+            const tooLong = (now - speechStart) > 4200;
+            if (rms < contThresh) {
+              if (!silStart) silStart = now;
+            } else {
+              silStart = 0;
+              voicedFrames++;
+            }
+            if (tooLong || (silStart && (now - silStart > 420) && (now - speechStart > 220))) {
+              speaking = false; voicedStreak = 0;
+              const avgRms = rmsSum / Math.max(1, rmsCount);
+              const minVoiced = voicedFrames >= 4;
+              voicedFrames = 0; rmsSum = 0; rmsCount = 0;
+              // If hit 4.2s cap with zero silence gap -> continuous media/YouTube bleed! Raise floor & discard cleanly.
+              if (tooLong && !silStart) {
+                noise = Math.min(0.12, Math.max(noise * 1.35, avgRms * 0.95));
+                speechBufs = []; silStart = 0;
+                cooldownUntil = performance.now() + 250;
+                setIsland('🔇 Media adapted', 'Speak louder or use Wake/Hold', 'rec');
+                return;
+              }
+              const wav = minVoiced ? encodeWav16k(speechBufs, sRate) : null;
+              speechBufs = []; silStart = 0;
+              if (wav) sendAudio(wav);
+              else setIsland('🎙️ Ready', 'Listening...', 'rec');
+            }
+          }
+        };
+        src.connect(proc); proc.connect(mute); mute.connect(actx.destination);
+        micOn = true;
+        return true;
+      } catch (e) {
+        stopMic();
+        setIsland('⚠️ Mic unavailable', String(e.message || e), 'ok');
+        return false;
+      }
+    }
+
+    function onVoiceModeChange() {
+      stopMic();
+      const mode = document.getElementById('voiceMode').value;
+      setIsland('⚡ SnapCast Ready', mode === 'ptt' ? 'Hold 🎙️ to speak' : (mode === 'wake' ? 'Click 🎙️ · Say "Snap / 助手"' : 'Click 🎙️ for Hands-Free'), 'ok');
+    }
+
+    function bindMicButton(btn) {
+      let pointerIsDown = false;
+      btn.addEventListener('pointerdown', async (e) => {
+        e.stopPropagation();
+        pointerIsDown = true;
+        const mode = document.getElementById('voiceMode').value;
+        if (mode === 'ptt') {
+          try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+          if (!micOn) { const ok = await startMic(); if (!ok || !pointerIsDown) return; }
+          pttBufs = []; pttHeld = true;
+          document.getElementById('micBtn').classList.add('active');
+          document.getElementById('pillMicBtn').classList.add('active');
+          setIsland('🔴 Recording...', 'Release to run', 'rec');
+        } else {
+          if (micOn) { stopMic(); setIsland('SnapCast Ready', 'Voice paused', 'ok'); }
+          else {
+            const ok = await startMic();
+            if (ok) {
+              document.getElementById('micBtn').classList.add('active');
+              document.getElementById('pillMicBtn').classList.add('active');
+              setIsland(mode === 'wake' ? '🗣️ Wake ON' : '🎙️ Ready', 'Esc×2 stop', 'rec');
+            }
+          }
+        }
+      });
+      const finishPtt = (e) => {
+        pointerIsDown = false;
+        try { if (e && e.pointerId !== undefined) btn.releasePointerCapture(e.pointerId); } catch (_) {}
+        if (document.getElementById('voiceMode').value !== 'ptt' || !pttHeld) return;
+        pttHeld = false;
+        document.getElementById('micBtn').classList.remove('active');
+        document.getElementById('pillMicBtn').classList.remove('active');
+        const wav = encodeWav16k(pttBufs, sRate);
+        pttBufs = [];
+        if (wav) sendAudio(wav);
+        else setIsland('SnapCast Ready', 'Hold to speak', 'ok');
+      };
+      btn.addEventListener('pointerup', finishPtt);
+      btn.addEventListener('pointercancel', finishPtt);
+    }
+    bindMicButton(document.getElementById('micBtn'));
+    bindMicButton(document.getElementById('pillMicBtn'));
+
+    refreshState();
+    setInterval(refreshState, 2000);
+  </script>
+</body>
+</html>
