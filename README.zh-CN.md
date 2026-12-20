@@ -49,14 +49,23 @@ SnapCast 把指令当作代码：**编译一次，永久重放。**
 
 ## 快速开始（Windows 10/11，Python 3.10–3.12）
 
+1. 下载解压或克隆仓库：
+   ```powershell
+   git clone https://github.com/DrShawn1230/snapcast-voice.git
+   cd snapcast-voice
+   ```
+2. **直接双击 `start_snapcast.bat`。** 首次启动会自动创建 `venv` 虚拟环境并安装 `requirements.txt` 里的全部依赖。
+3. 打开软件里的 **⚙ API** 选择模型服务商并填入 API Key（也可以复制 `config.example.json` 为 `config.json`）。
+
+<details>
+<summary>手动安装（可选）</summary>
+
 ```powershell
-git clone https://github.com/DrShawn1230/snapcast-voice.git
-cd snapcast-voice
 python -m venv venv
 venv\Scripts\pip install -r requirements.txt
-copy config.example.json config.json   # 在 config.json 里填入 API Key
 start_snapcast.bat
 ```
+</details>
 
 也可以在应用内 **⚙ API** 里选服务商预设，或用环境变量 `SNAPCAST_API_KEY`、`SNAPCAST_BASE_URL`、`SNAPCAST_MODEL` 配置。
 

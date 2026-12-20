@@ -51,14 +51,23 @@ Skills are stored on **your** machine (`skills/compiled_skills.json`). Your own 
 
 ## Quick start (Windows 10/11, Python 3.10–3.12)
 
+1. Download/unzip or clone the repo:
+   ```powershell
+   git clone https://github.com/DrShawn1230/snapcast-voice.git
+   cd snapcast-voice
+   ```
+2. **Double-click `start_snapcast.bat`.** On the first launch, it automatically creates `venv` and installs all dependencies from `requirements.txt`.
+3. Open **⚙ API** inside the app to choose a preset and enter your API key (or copy `config.example.json` to `config.json`).
+
+<details>
+<summary>Manual setup (optional)</summary>
+
 ```powershell
-git clone https://github.com/DrShawn1230/snapcast-voice.git
-cd snapcast-voice
 python -m venv venv
 venv\Scripts\pip install -r requirements.txt
-copy config.example.json config.json   # then put your API key in config.json
 start_snapcast.bat
 ```
+</details>
 
 You can also configure the provider in the app (**⚙ API**, with presets), or via environment variables:
 
