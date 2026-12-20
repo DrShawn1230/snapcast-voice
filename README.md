@@ -10,6 +10,8 @@ Say it once and an LLM figures it out. Say it again and it runs locally in milli
   English · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
+<p align="center"><img src="https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?style=flat-square&logo=google&logoColor=white" alt="Built with Google Antigravity"></p>
+
 <p align="center"><img src="assets/demo.gif" width="760" alt="SnapCast demo"></p>
 
 ---
@@ -107,9 +109,12 @@ skills/                runtime cache (gitignored)
 - Games and apps that block synthetic input may ignore it.
 - Voice accuracy depends on your microphone and background audio.
 
+## Acknowledgments
+
+Built with **Google Antigravity**.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
-</Parameter>
 
 

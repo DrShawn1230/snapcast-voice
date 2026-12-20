@@ -8,6 +8,8 @@
 
 <p align="center"><a href="README.md">English</a> · 简体中文</p>
 
+<p align="center"><img src="https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?style=flat-square&logo=google&logoColor=white" alt="Built with Google Antigravity"></p>
+
 <p align="center"><img src="assets/demo.gif" width="760" alt="SnapCast demo"></p>
 
 ---
@@ -76,6 +78,10 @@ start_snapcast.bat
 - 仅支持 Windows。管理员权限的窗口需要 SnapCast 也以管理员运行才能控制。
 - 游戏或屏蔽模拟输入的程序可能无效。
 - 语音准确率取决于麦克风和环境声音。
+
+## 致谢
+
+本项目使用 **Google Antigravity** 协作构建。
 
 ## 许可证
 
