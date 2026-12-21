@@ -37,7 +37,7 @@ _WINDOW_REF: Optional[Any] = None
 _MODE_LOCK = threading.Lock()
 _MODE_GEN = 0
 _PILL_TIMERS: list[threading.Timer] = []
-ISLAND_W, ISLAND_H = 268, 40
+ISLAND_W, ISLAND_H = 216, 36
 PANEL_W, PANEL_H = 920, 680
 
 
@@ -60,7 +60,7 @@ def _target_tracker_loop() -> None:
         time.sleep(0.30)
 
 
-def _set_window_mode(mode: str) -> bool:
+def _set_window_mode(mode: str, width: Optional[int] = None) -> bool:
     global _MODE_GEN
     win = _WINDOW_REF
     if win is None:
@@ -97,8 +97,12 @@ def _set_window_mode(mode: str) -> bool:
             if not win_driver.position_own_window(PANEL_W, PANEL_H, top_margin_log=24, topmost=False):
                 win.resize(PANEL_W, PANEL_H)
         else:
-            if not win_driver.position_own_window(ISLAND_W, ISLAND_H, top_margin_log=10, topmost=True):
-                win.resize(ISLAND_W, ISLAND_H)
+            try:
+                w = max(ISLAND_W, min(520, int(width))) if width else ISLAND_W
+            except (TypeError, ValueError):
+                w = ISLAND_W
+            if not win_driver.position_own_window(w, ISLAND_H, top_margin_log=10, topmost=True):
+                win.resize(w, ISLAND_H)
             win_driver.set_exclude_from_capture(True)
             # Clip actual physical Win32 HWND into a razor-sharp pill immediately + guarded reapply
             win_driver.set_window_pill_region(True)
@@ -259,7 +263,7 @@ class SnapCastHandler(BaseHTTPRequestHandler):
             if path == "/api/window/mode":
                 raw_mode = str(payload.get("mode") or "")
                 mode = raw_mode if raw_mode in ("panel", "island", "minimize", "maximize") else "island"
-                ok = _set_window_mode(mode)
+                ok = _set_window_mode(mode, width=payload.get("w"))
                 self._send_json({"ok": True, "mode": mode, "resized": ok})
                 return
 

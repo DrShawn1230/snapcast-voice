@@ -884,10 +884,10 @@ def set_window_pill_region(pill: bool) -> bool:
         user32.SetWindowRgn(wintypes.HWND(hwnd), None, True)
         user32.SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA)
         return True
-    # Disable DWM non-client rectangular frame/shadow so ONLY the rounded pill exists on screen!
+    # True semicircular capsule region with DWM rectangular frame/shadow disabled (no 8px rectangle!)
     if dwmapi is not None:
         try:
-            ncp = ctypes.c_int(1)  # DWMNCRP_DISABLED (kills rectangular DWM frame/halo!)
+            ncp = ctypes.c_int(1)  # DWMNCRP_DISABLED
             dwmapi.DwmSetWindowAttribute(wintypes.HWND(hwnd), 2, ctypes.byref(ncp), ctypes.sizeof(ncp))
             pref = ctypes.c_int(1)  # DWMWCP_DONOTROUND
             dwmapi.DwmSetWindowAttribute(wintypes.HWND(hwnd), 33, ctypes.byref(pref), ctypes.sizeof(pref))
@@ -905,7 +905,7 @@ def set_window_pill_region(pill: bool) -> bool:
         if user32.SetWindowRgn(wintypes.HWND(hwnd), wintypes.HRGN(rgn), True) == 0:
             gdi32.DeleteObject(rgn)
             return False
-        user32.SetLayeredWindowAttributes(hwnd, 0, 232, LWA_ALPHA)
+        user32.SetLayeredWindowAttributes(hwnd, 0, 228, LWA_ALPHA)
         return True
     return False
 

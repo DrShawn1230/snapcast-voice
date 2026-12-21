@@ -33,17 +33,33 @@
     .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .between { justify-content: space-between; }
 
-    /* Compact Apple Frosted-Glass Dynamic Island Pill (Win32 SetWindowRgn clips exact pill — ZERO white corners!) */
+    /* Compact True-Capsule Floating Dynamic Island (Light-translucent default, raised 3D glass bezel) */
     .island-pill {
-      display: flex; align-items: center; justify-content: space-between; gap: 7px;
-      width: 100vw; height: 100vh; padding: 0 10px 0 14px;
-      background: linear-gradient(180deg, #f1f5f9, #dce4ef);
-      user-select: none;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      width: 100vw; height: 100vh; padding: 0 8px 0 12px;
+      border-radius: 999px;
+      border: 1.5px solid rgba(100, 116, 139, 0.42);
+      box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -2px 3px rgba(15, 23, 42, 0.14);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(236, 242, 250, 0.96) 100%);
+      user-select: none; cursor: move;
     }
     body.dark-pill .island-pill {
-      background: linear-gradient(180deg, #1d273b, #111827);
+      background: linear-gradient(180deg, #1b2436, #0f172a);
+      border-color: rgba(255, 255, 255, 0.22);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -2px 4px rgba(0, 0, 0, 0.55);
     }
     body.expanded .island-pill { display: none; }
+    .pill-wave { display: none; align-items: center; gap: 2px; height: 14px; flex-shrink: 0; }
+    .island-pill.is-rec .pill-wave, .island-pill.is-busy .pill-wave { display: inline-flex; }
+    .island-pill.is-rec #pillDot, .island-pill.is-busy #pillDot { display: none; }
+    .pill-wave span { width: 2.5px; height: 6px; border-radius: 999px; background: #e11d48; animation: waveBounce 0.9s ease-in-out infinite; }
+    .island-pill.is-busy .pill-wave span { background: #d97706; }
+    body.dark-pill .pill-wave span { background: #fb7185; }
+    body.dark-pill .island-pill.is-busy .pill-wave span { background: #fbbf24; }
+    .pill-wave span:nth-child(2) { animation-delay: 0.15s; height: 10px; }
+    .pill-wave span:nth-child(3) { animation-delay: 0.3s; height: 13px; }
+    .pill-wave span:nth-child(4) { animation-delay: 0.45s; height: 8px; }
+    @keyframes waveBounce { 0%, 100% { transform: scaleY(0.45); opacity: 0.72; } 50% { transform: scaleY(1.1); opacity: 1; } }
 
     /* Console Header (visible when expanded) */
     .console-hdr {
@@ -65,19 +81,20 @@
     .dot.rec { background: #f43f5e; box-shadow: 0 0 10px rgba(244,63,94,.95); animation: pulse 1.2s infinite; }
     .pill-text {
       flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      font-size: 11.5px; font-weight: 600; color: #0f172a;
+      font-size: 12px; font-weight: 500; letter-spacing: 0.01em; color: #0f172a;
     }
-    body.dark-pill .pill-text { color: #f1f5f9; }
+    body.dark-pill .pill-text { color: #f8fafc; }
     .pill-btn {
       width: 24px; height: 24px; padding: 0; border-radius: 50%;
       display: inline-flex; align-items: center; justify-content: center;
-      font-size: 11px; border: 1px solid rgba(15,23,42,.16);
-      background: rgba(255,255,255,.72); color: #0f172a;
+      font-size: 11px; border: 1px solid rgba(15, 23, 42, 0.14);
+      background: rgba(255, 255, 255, 0.82); color: #0f172a;
+      flex-shrink: 0;
     }
     body.dark-pill .pill-btn {
-      border-color: rgba(148,163,184,.28); background: rgba(30,41,59,.75); color: #e2e8f0;
+      border-color: rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.10); color: #f1f5f9;
     }
-    .pill-btn:hover { border-color: #0284c7; background: rgba(56,189,248,.22); }
+    .pill-btn:hover { border-color: #0284c7; background: rgba(56, 189, 248, 0.22); }
     .pill-btn.active { background: #e11d48; border-color: #f43f5e; color: #fff; animation: pulse 1.3s infinite; }
 
     /* Remove duplicate .console rule below */
@@ -144,7 +161,8 @@
   <!-- True Compact Glassmorphic Dynamic Island Pill (shown when minimized) -->
   <div class="island-pill pywebview-drag-region">
     <div id="pillDot" class="dot"></div>
-    <div id="pillText" class="pill-text">SnapCast Ready</div>
+    <div id="pillWave" class="pill-wave"><span></span><span></span><span></span><span></span></div>
+    <div id="pillText" class="pill-text">SnapCast</div>
     <button id="pillMicBtn" class="pill-btn" title="Hold to speak (or click in Wake/Auto)">🎙️</button>
     <button class="pill-btn" onclick="toggleExpand(true)" title="Open Full Console">⤢</button>
   </div>
@@ -275,12 +293,51 @@
       }).then(x => x.json());
     }
 
+    let _islandShrinkTimer = null;
+    let _lastIslandW = 216;
+    function _calcIslandW(txt) {
+      let px = 112;
+      for (const ch of String(txt || '')) {
+        px += ch.charCodeAt(0) > 127 ? 13.5 : 7.5;
+      }
+      const rounded = Math.ceil(px / 16) * 16;
+      return Math.max(216, Math.min(520, rounded));
+    }
+    function _setIslandWidth(w) {
+      if (isExpanded || w === _lastIslandW) return;
+      _lastIslandW = w;
+      apiPost('/api/window/mode', { mode: 'island', w }).catch(() => {});
+    }
     function setIsland(mainTxt, subTxt, state = 'ok') {
       document.getElementById('islandText').textContent = mainTxt + (subTxt ? ` · ${subTxt}` : '');
-      document.getElementById('pillText').textContent = mainTxt;
+      const pill = document.querySelector('.island-pill');
+      const pillText = document.getElementById('pillText');
       const cls = 'dot' + (state === 'rec' ? ' rec' : (state === 'busy' ? ' busy' : ''));
       document.getElementById('islandDot').className = cls;
       document.getElementById('pillDot').className = cls;
+      if (!pill) return;
+      if (_islandShrinkTimer) { clearTimeout(_islandShrinkTimer); _islandShrinkTimer = null; }
+      const isIdle = (mainTxt === 'SnapCast Ready' || mainTxt === '⚡ SnapCast Ready' || mainTxt === 'SnapCast');
+      if (state === 'rec' || state === 'busy') {
+        pillText.textContent = mainTxt;
+        pill.classList.toggle('is-rec', state === 'rec');
+        pill.classList.toggle('is-busy', state === 'busy');
+        _setIslandWidth(_calcIslandW(mainTxt));
+      } else {
+        pill.classList.remove('is-rec', 'is-busy');
+        if (isIdle) {
+          pillText.textContent = 'SnapCast';
+          _setIslandWidth(216);
+        } else {
+          pillText.textContent = mainTxt;
+          _setIslandWidth(_calcIslandW(mainTxt));
+          _islandShrinkTimer = setTimeout(() => {
+            pillText.textContent = 'SnapCast';
+            _setIslandWidth(216);
+            _islandShrinkTimer = null;
+          }, 2800);
+        }
+      }
     }
 
     const PROVIDER_PRESETS = {
@@ -451,6 +508,7 @@
     function toggleExpand(forceExpand) {
       isExpanded = (typeof forceExpand === 'boolean') ? forceExpand : !isExpanded;
       document.body.classList.toggle('expanded', isExpanded);
+      if (!isExpanded) _lastIslandW = 216;
       apiPost('/api/window/mode', { mode: isExpanded ? 'panel' : 'island' }).catch(() => {});
     }
 
