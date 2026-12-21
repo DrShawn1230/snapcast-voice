@@ -49,6 +49,7 @@ _ASR_FIXES: List[Tuple[str, str]] = [
     ("右边蓝", "右边栏"), ("右边篮", "右边栏"), ("右栏", "右边栏"), ("右侧栏", "右边栏"),
     ("划块", "滑块"), ("好块", "滑块"), ("滑快", "滑块"), ("划一划", "滑一下"), ("活一活", "滑一下"),
     ("anti-gravity", "antigravity"), ("anti-gruity", "antigravity"), ("antigruity", "antigravity"),
+    ("再次定义", "在自定义"), ("自定意", "自定义"), ("搜所", "搜索"), ("最小话", "最小化"),
 ]
 
 _FILLER_PREFIX_RE = re.compile(r"^(?:请|麻烦|帮我|给我|能不能|可以|然后|接着|好了|先|再|把|我想|我要|我说|我们|你|现在|立刻|马上)+")
@@ -58,7 +59,7 @@ _CHATTER_RE = re.compile(
     r"(?:我觉得|然后我跟|刚才|划错了|点错了|搞错了|按错了|你那是|不是我说|不是这个|不对|没反应|没打开|打不开|失败了|没成功|卡住了|等一下|别动|今天天气|吃什么|好累|不想干|明天再说|算了|无语|卧槽|我靠|为什么|怎么回事|搞什么|哈哈|谢谢|你好啊|在吗|never\s+mind|wait\s+a\s+second|thank\s+you|didn'?t\s+work|wrong\s+one)",
     re.IGNORECASE,
 )
-_BARE_STOPWORDS = {"打开", "关闭", "关掉", "点击", "开始", "那个", "这个", "什么", "你好", "好的", "可以", "嗯", "啊", "ok", "yes", "no", "open", "close"}
+_BARE_STOPWORDS = {"打开", "关闭", "关掉", "点击", "开始", "那个", "这个", "什么", "你好", "好的", "可以", "嗯", "啊", "ok", "yes", "no", "open", "close", "you", "bye", "sofar", "thankyou", "thanks"}
 
 # Built-in universal Windows seed skills (0 Token out of the box!)
 _SEED_SKILLS: List[Dict[str, Any]] = [
@@ -195,7 +196,7 @@ def is_non_command_chatter(utterance: str) -> Optional[str]:
         return f"Ignored too-short/generic fragment '{raw}'"
     if _CHATTER_RE.search(low):
         return f"Ignored conversational chatter/complaint: '{raw[:36]}'"
-    if len(norm_full) > 36 or (len(norm_full) > 22 and any(p in raw for p in ("，", ",", "。", "？", "?"))):
+    if len(norm_full) > 100 or (len(norm_full) > 75 and any(p in raw for p in ("？", "?"))):
         return f"Ignored multi-clause speech ({len(norm_full)} chars)"
     return None
 
@@ -782,7 +783,8 @@ _BARE_MODAL_BUTTON_RE = re.compile(
     re.IGNORECASE,
 )
 _EXPLICIT_TYPE_RE = re.compile(
-    r"(?:输入|打字|写入|搜索|查一下|搜一下|改成|改为|修改为|设为|设置为|设置成|调成|调为|调到|变成|换成|填成|填写|填|"
+    r"(?:输入|输|打字|打上|敲|写入|写|搜索|搜|查一下|搜一下|改成|改为|修改为|改|换成|换|"
+    r"设为|设置为|设置成|设|调成|调为|调到|调|变成|填成|填写|填|范围|\d{2,4}\s*[-~到至]\s*\d{2,4}|"
     r"type|write|search|enter\s+text|set\s+to|change\s+to)",
     re.IGNORECASE,
 )
@@ -895,7 +897,7 @@ def _execute_plan(
     needs_focus = any(str(s.get("kind") or "").lower() in ("hotkey", "type", "scroll", "click", "click_rel", "drag_rel", "open_drive", "move_window") for s in steps)
     if not dry_run and needs_focus and ctx.get("hwnd"):
         win_driver.restore_window_focus(ctx["hwnd"])
-    logs = [win_driver.execute_step(s, dry_run=dry_run, target_ctx=ctx) for s in steps[:6]]
+    logs = [win_driver.execute_step(s, dry_run=dry_run, target_ctx=ctx) for s in steps[:12]]
     return True, logs
 
 
@@ -913,7 +915,7 @@ def _append_history(utterance: str, res: Dict[str, Any], dry_run: bool) -> None:
             "tokens": int(res.get("tokens") or 0),
             "app": (res.get("context") or {}).get("app", ""),
             "class_name": (res.get("context") or {}).get("class_name", ""),
-            "steps_log": (res.get("steps_log") or [])[:6],
+            "steps_log": (res.get("steps_log") or [])[:12],
             "error": res.get("error", ""),
         }
         with _STORE_LOCK:
@@ -1046,16 +1048,15 @@ def _run_command_inner(
             "context": ocr_hit["context"], "steps_log": ocr_hit["steps_log"], "stats": stats,
         }
 
-    # 4) SEE-ONCE VISUAL + OS ACTION COMPILER (fallback for pure icon buttons without text)
+    # 4) SEE-ONCE VISUAL + OS ACTION COMPILER (fallback for pure icon buttons & multi-stage workflows)
     open_wins = win_driver.list_open_windows(limit=10)
     wins_str = ", ".join(f"{w['app']}:{w['title'][:24]}" for w in open_wins) or "none"
     if not dry_run and ctx.get("hwnd"):
         win_driver.restore_window_focus(ctx["hwnd"])
         ctx = win_driver.get_foreground_context()
-    win_img_b64 = None if dry_run else (win_driver.capture_cursor_crop_b64(320) if use_crop_vision else win_driver.capture_window_b64(ctx.get("rect"), max_w=1280, quality=78))
     sys_prompt = (
-        "You are SnapCast V3, a See-Once Windows OS & GUI Action Compiler. Compile the user's command into 1-5 deterministic steps.\n"
-        'Output ONLY valid JSON: {"label":"short title","app_scope":"* or exact exe","title_hint":"optional short window keyword","aliases":["2-3 other short ways a user might say this SAME command"],"steps":[...]}.\n'
+        "You are SnapCast V3, a See-Once Windows OS & GUI Action Compiler. Compile the user's command into 1-10 deterministic steps.\n"
+        'Output ONLY valid JSON: {"label":"short title","app_scope":"* or exact exe","title_hint":"optional short window keyword","aliases":["2-3 other short ways a user might say this SAME command"],"done":true,"next_goal":"","steps":[...]}.\n'
         "Allowed step kinds:\n"
         '- {"kind":"click_rel","args":{"rx":0..1000,"ry":0..1000,"button":"left|right","double":false}}  (CLICK ANY BUTTON/TAB/ICON visible in the attached window screenshot! 0,0=top-left, 1000,1000=bottom-right of window)\n'
         '- {"kind":"hotkey","args":{"combo":"ctrl+s|alt+tab|win+d|ctrl+w|ctrl+t|ctrl+l|enter|vol_mute|..."}}\n'
@@ -1075,91 +1076,134 @@ def _run_command_inner(
         '4. NEVER put "\\n" inside type.text to submit; set "enter":true or add {"kind":"hotkey","args":{"combo":"enter"}}.\n'
         "5. For left/right sidebar scrolling, ALWAYS set region to 'left' or 'right'.\n"
         '6. If the input is chatter, a complaint, or not a Windows/GUI command, return {"steps":[]}.\n'
-        '7. aliases: ONLY for generic reusable commands (no numbers/values/file names); synonyms in the SAME language as the command, each 2-12 chars. Use [] otherwise.'
+        '7. aliases: ONLY for generic reusable commands (no numbers/values/file names); synonyms in the SAME language as the command, each 2-12 chars. Use [] otherwise.\n'
+        '8. Multi-stage UI rule: If the command requires opening/expanding a hidden panel, menu, or form first (e.g. "打开自定义范围输入2019-2023" where the year boxes only appear AFTER clicking "自定义范围"), emit ONLY the steps to reveal it plus a short `wait` (350ms), and set "done": false, "next_goal": "<exact remaining actions>". Otherwise set "done": true. For multi-field forms already visible on screen, emit all steps in order (e.g., click box1 -> ctrl+a -> type 2019 with enter:false -> click box2 -> ctrl+a -> type 2023 with enter:true or click Search).'
     )
-    user_prompt = (
-        f"Target app: {ctx['app']} | Window: {ctx['title'][:50]} | Cursor: {ctx['cursor']}\n"
-        f"Open windows: {wins_str}\n"
-        f"Command: {clean}"
-    )
+    total_tokens = 0
+    all_logs: List[str] = []
+    all_steps: List[Dict[str, Any]] = []
+    final_label = clean
+    skill_id = f"sk_{uuid.uuid4().hex[:10]}"
+    cached = False
+    next_goal = ""
     try:
-        raw, toks = _call_fast_llm(sys_prompt, user_prompt, image_b64=win_img_b64, max_tokens=380)
-        m = re.search(r"\{[\s\S]*\}", raw)
-        if not m:
-            return {"ok": False, "error": "Compiler returned invalid JSON", "tokens": toks}
-        obj = json.loads(m.group(0))
-        steps = obj.get("steps") or []
-        # Guardrail: if user only asked to open/click a UI element, NEVER allow hallucinated 'type' into textboxes!
-        if not _EXPLICIT_TYPE_RE.search(clean):
-            steps = [s for s in steps if str((s or {}).get("kind") or "").lower() != "type"]
-        if not isinstance(steps, list) or not steps:
-            return {"ok": False, "ignored": True, "error": "No deterministic OS action for this utterance", "tokens": toks}
+        for round_idx in range(3):
+            if round_idx > 0:
+                time.sleep(0.35)
+                if ctx.get("hwnd"):
+                    win_driver.restore_window_focus(ctx["hwnd"])
+                ctx = win_driver.get_foreground_context()
+            win_img_b64 = None if dry_run else (
+                win_driver.capture_cursor_crop_b64(320)
+                if (use_crop_vision and round_idx == 0)
+                else win_driver.capture_window_b64(ctx.get("rect"), max_w=1280, quality=78)
+            )
+            if round_idx == 0:
+                user_prompt = (
+                    f"Target app: {ctx['app']} | Window: {ctx['title'][:50]} | Cursor: {ctx['cursor']}\n"
+                    f"Open windows: {wins_str}\n"
+                    f"Command: {clean}"
+                )
+            else:
+                prev_summary = "; ".join(all_logs[-6:]) or "none"
+                user_prompt = (
+                    f"Target app: {ctx['app']} | Window: {ctx['title'][:50]} | Cursor: {ctx['cursor']}\n"
+                    f"Open windows: {wins_str}\n"
+                    f"Original command: {clean}\n"
+                    f"Previous steps executed: {prev_summary}\n"
+                    f"Remaining goal: {next_goal}"
+                )
+            raw, toks = _call_fast_llm(sys_prompt, user_prompt, image_b64=win_img_b64, max_tokens=520)
+            total_tokens += toks
+            m = re.search(r"\{[\s\S]*\}", raw)
+            if not m:
+                if round_idx == 0:
+                    return {"ok": False, "error": "Compiler returned invalid JSON", "tokens": total_tokens}
+                break
+            obj = json.loads(m.group(0))
+            steps = obj.get("steps") or []
+            # Guardrail: if user only asked to open/click a UI element, NEVER allow hallucinated 'type' into textboxes!
+            if not _EXPLICIT_TYPE_RE.search(clean):
+                steps = [s for s in steps if str((s or {}).get("kind") or "").lower() != "type"]
+            if not isinstance(steps, list) or not steps:
+                if round_idx == 0:
+                    return {"ok": False, "ignored": True, "error": "No deterministic OS action for this utterance", "tokens": total_tokens}
+                break
 
-        label = str(obj.get("label") or clean)[:48]
-        guard_reason = win_driver.check_steps_safety(steps, target_app=ctx.get("app", ""))
-        # Capture pre-click visual patch + window thumb for Innovation #3 verification if VLM emitted click_rel
-        first_click = next((s for s in steps if str((s or {}).get("kind") or "").lower() == "click_rel"), None)
-        before_patch = None
-        before_win_thumb = None
-        px = py = 0
-        vrect = ctx.get("rect") or [0, 0, 1920, 1080]
-        if not dry_run and first_click is not None:
-            cargs = first_click.get("args") or {}
-            px = int(vrect[0] + (vrect[2] - vrect[0]) * (float(cargs.get("rx", 500)) / 1000.0))
-            py = int(vrect[1] + (vrect[3] - vrect[1]) * (float(cargs.get("ry", 500)) / 1000.0))
-            win_driver.user32.SetCursorPos(px, py)
-            time.sleep(0.045)
-            before_patch = win_driver.capture_patch_bytes(px, py)
-            before_win_thumb = win_driver.capture_window_thumb_bytes(vrect)
-        ok, payload = _execute_plan(steps, ctx, dry_run=dry_run, confirmed=confirmed, label=label)
-        if not ok:
-            payload["tokens"] = toks
-            return payload
+            label = str(obj.get("label") or clean)[:48]
+            final_label = label
+            guard_reason = win_driver.check_steps_safety(steps, target_app=ctx.get("app", ""))
+            # Capture pre-click visual patch + window thumb for Innovation #3 verification if VLM emitted click_rel
+            first_click = next((s for s in steps if str((s or {}).get("kind") or "").lower() == "click_rel"), None)
+            before_patch = None
+            before_win_thumb = None
+            px = py = 0
+            vrect = ctx.get("rect") or [0, 0, 1920, 1080]
+            if not dry_run and first_click is not None:
+                cargs = first_click.get("args") or {}
+                px = int(vrect[0] + (vrect[2] - vrect[0]) * (float(cargs.get("rx", 500)) / 1000.0))
+                py = int(vrect[1] + (vrect[3] - vrect[1]) * (float(cargs.get("ry", 500)) / 1000.0))
+                win_driver.user32.SetCursorPos(px, py)
+                time.sleep(0.045)
+                before_patch = win_driver.capture_patch_bytes(px, py)
+                before_win_thumb = win_driver.capture_window_thumb_bytes(vrect)
+            ok, payload = _execute_plan(steps, ctx, dry_run=dry_run, confirmed=confirmed, label=label)
+            if not ok:
+                payload["tokens"] = total_tokens
+                return payload
 
-        verified = True
-        if not dry_run and first_click is not None:
-            verified = False
-            for wait_s in (0.16, 0.24):
-                time.sleep(wait_s)
-                if win_driver.verify_ui_changed(
-                    before_patch, int(ctx.get("hwnd") or 0), str(ctx.get("title") or ""), px, py,
-                    before_win_thumb=before_win_thumb, target_rect=vrect,
-                ):
-                    verified = True
-                    break
-            if not verified:
-                payload.append("⚠ No visible UI change detected — skipped caching")
+            all_logs.extend(payload)
+            all_steps.extend(steps)
 
-        scope = str(obj.get("app_scope") or "*").lower()
-        title_hint = str(obj.get("title_hint") or "").strip()[:24]
-        has_click_rel = any(str(s.get("kind") or "").lower() == "click_rel" for s in steps)
-        if has_click_rel and not scope.endswith(".exe") and ctx.get("app"):
-            scope = ctx["app"]
-        if has_click_rel and not title_hint and ctx.get("title"):
-            title_hint = ctx["title"].split("—")[0].split("-")[0].strip()[:20]
-        skill_id = f"sk_{uuid.uuid4().hex[:10]}"
-        cached = False
-        if verified and _should_cache_skill(clean, steps, dry_run=dry_run, guarded=bool(guard_reason), ctx=ctx):
-            new_skill = {
-                "id": skill_id,
-                "app": scope if (scope.endswith(".exe") or scope == "desktop") else "*",
-                "title_hint": title_hint,
-                "window_class": str(ctx.get("class_name") or "").lower(),
-                "triggers": [clean] + _clean_aliases(obj.get("aliases"), clean),
-                "label": label,
-                "steps": steps[:6],
-                "hits": 1,
-                "source": "compiled",
-            }
-            _upsert_skill(new_skill)
-            cached = True
+            verified = True
+            if not dry_run and first_click is not None:
+                verified = False
+                for wait_s in (0.16, 0.24):
+                    time.sleep(wait_s)
+                    if win_driver.verify_ui_changed(
+                        before_patch, int(ctx.get("hwnd") or 0), str(ctx.get("title") or ""), px, py,
+                        before_win_thumb=before_win_thumb, target_rect=vrect,
+                    ):
+                        verified = True
+                        break
+                if not verified:
+                    all_logs.append("⚠ No visible UI change detected — skipped caching")
+
+            is_done = bool(obj.get("done", True))
+            next_goal = str(obj.get("next_goal") or "").strip()
+
+            if round_idx == 0 and is_done:
+                scope = str(obj.get("app_scope") or "*").lower()
+                title_hint = str(obj.get("title_hint") or "").strip()[:24]
+                has_click_rel = any(str(s.get("kind") or "").lower() == "click_rel" for s in steps)
+                if has_click_rel and not scope.endswith(".exe") and ctx.get("app"):
+                    scope = ctx["app"]
+                if has_click_rel and not title_hint and ctx.get("title"):
+                    title_hint = ctx["title"].split("—")[0].split("-")[0].strip()[:20]
+                if verified and _should_cache_skill(clean, steps, dry_run=dry_run, guarded=bool(guard_reason), ctx=ctx):
+                    new_skill = {
+                        "id": skill_id,
+                        "app": scope if (scope.endswith(".exe") or scope == "desktop") else "*",
+                        "title_hint": title_hint,
+                        "window_class": str(ctx.get("class_name") or "").lower(),
+                        "triggers": [clean] + _clean_aliases(obj.get("aliases"), clean),
+                        "label": label,
+                        "steps": steps[:12],
+                        "hits": 1,
+                        "source": "compiled",
+                    }
+                    _upsert_skill(new_skill)
+                    cached = True
+
+            if dry_run or win_driver.PREVIEW_MODE == "mark" or is_done or not next_goal:
+                break
 
         ms = max(1, int((time.perf_counter() - t0) * 1000))
-        stats = _bump_stats(compiled=cached, tokens_used=toks) if not dry_run else load_stats()
+        stats = _bump_stats(compiled=cached, tokens_used=total_tokens) if not dry_run else load_stats()
         return {
             "ok": True, "tier": "compiled_new", "compiled": cached, "skill_id": skill_id if cached else "",
-            "label": label, "tokens": toks, "elapsed_ms": ms,
-            "context": ctx, "steps_log": payload, "stats": stats,
+            "label": final_label, "tokens": total_tokens, "elapsed_ms": ms,
+            "context": ctx, "steps_log": all_logs, "stats": stats,
         }
     except Exception as e:
         return {"ok": False, "error": str(e), "context": ctx}

@@ -140,7 +140,7 @@
     .settings.open { display: grid; grid-template-columns: 150px 1fr 1.2fr 1fr auto; gap: 6px; }
   </style>
 </head>
-<body class="expanded">
+<body class="expanded light-theme">
   <!-- True Compact Glassmorphic Dynamic Island Pill (shown when minimized) -->
   <div class="island-pill pywebview-drag-region">
     <div id="pillDot" class="dot"></div>
@@ -161,7 +161,7 @@
       <button id="micBtn" class="btn-mic btn-icon" title="Toggle Hands-Free listening">🎙️ Hands-Free</button>
       <button id="islandModeBtn" class="btn-icon" onclick="toggleExpand(false)" title="Collapse to Dynamic Island">🏝 Island</button>
       <span class="hdr-div"></span>
-      <button id="themeBtn" class="btn-icon" onclick="toggleTheme()" title="Switch Light / Dark Theme">☀️</button>
+      <button id="themeBtn" class="btn-icon" onclick="toggleTheme()" title="Switch Light / Dark Theme">🌙</button>
       <button id="langBtn" class="btn-icon" onclick="toggleLang()" title="Switch English / 中文" style="min-width:34px;font-weight:600;">EN</button>
       <span class="hdr-div"></span>
       <button id="minBtn" class="btn-icon" onclick="minimizeApp()" title="Minimize to Taskbar">—</button>
@@ -402,11 +402,13 @@
       localStorage.setItem('snapcast_theme', isLight ? 'light' : 'dark');
     }
     { const pv = localStorage.getItem('snapcast_preview'); if (pv) { const el = document.getElementById('previewSel'); if (el) el.value = pv; } }
-    if (localStorage.getItem('snapcast_theme') === 'light') {
+    if (localStorage.getItem('snapcast_theme') !== 'dark') {
       document.body.classList.add('light-theme');
       document.getElementById('themeBtn').textContent = '🌙';
     } else {
+      document.body.classList.remove('light-theme');
       document.body.classList.add('dark-pill');
+      document.getElementById('themeBtn').textContent = '☀️';
     }
     applyLang(curLang);
 
@@ -789,7 +791,7 @@ function minimizeApp() {
           if (mode === 'ptt') {
             if (pttHeld) {
               pttBufs.push(f);
-              if (pttBufs.length > 260) {
+              if (pttBufs.length > 600) {
                 pttHeld = false;
                 const wav = encodeWav16k(pttBufs, sRate); pttBufs = [];
                 if (wav) sendAudio(wav);
@@ -824,20 +826,20 @@ function minimizeApp() {
             rmsSum += rms; rmsCount++;
             // Slowly adapt floor upward even while speaking so constant background video never locks VAD forever
             noise = Math.min(0.12, noise * 0.992 + rms * 0.008);
-            const tooLong = (now - speechStart) > 4200;
+            const tooLong = (now - speechStart) > 12000;
             if (rms < contThresh) {
               if (!silStart) silStart = now;
             } else {
               silStart = 0;
               voicedFrames++;
             }
-            if (tooLong || (silStart && (now - silStart > 420) && (now - speechStart > 220))) {
+            if (tooLong || (silStart && (now - silStart > 850) && (now - speechStart > 220))) {
               speaking = false; voicedStreak = 0;
               const avgRms = rmsSum / Math.max(1, rmsCount);
-              const minVoiced = voicedFrames >= 4;
+              const minVoiced = voicedFrames >= 6;
               voicedFrames = 0; rmsSum = 0; rmsCount = 0;
-              // If hit 4.2s cap with zero silence gap -> continuous media/YouTube bleed! Raise floor & discard cleanly.
-              if (tooLong && !silStart) {
+              // If hit 12s cap with zero silence gap, only discard as continuous media bleed if RMS stays near noise floor.
+              if (tooLong && !silStart && avgRms < Math.max(0.028, noise * 1.45)) {
                 noise = Math.min(0.12, Math.max(noise * 1.35, avgRms * 0.95));
                 speechBufs = []; silStart = 0;
                 cooldownUntil = performance.now() + 250;
